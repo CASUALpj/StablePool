@@ -270,7 +270,22 @@
       "event PoolCreated(address indexed pool, address indexed mainToken, address indexed creator)"
     ];
 
-    let provider, signer, factory, pool, userAddress;
+    const ERC20_ABI = [
+      "function approve(address spender, uint256 amount) external returns (bool)",
+      "function allowance(address owner, address spender) view returns (uint256)"
+    ];
+
+    async function ensureAllowance(token, amount) {
+      if (isNative(token)) return;
+      const erc20 = new ethers.Contract(token, ERC20_ABI, signer);
+      const current = await erc20.allowance(userAddress, pool.target);
+      if (current < BigInt(amount)) {
+        showStatus($("txStatus"), "Approving token...");
+        const tx = await erc20.approve(pool.target, amount);
+        await tx.wait();
+        showStatus($("txStatus"), "Approved", "success");
+      }
+    }
 
     const $ = id => document.getElementById(id);
 
@@ -454,6 +469,7 @@
       try {
         const token = normalizeToken($("depositToken").value);
         const amount = $("depositAmount").value;
+        await ensureAllowance(token, amount);
         const overrides = isNative(token) ? { value: amount } : {};
         const tx = await pool.deposit(token, amount, overrides);
         await tx.wait();
@@ -475,6 +491,7 @@
         const tokenIn = normalizeToken($("tokenIn").value);
         const tokenOut = normalizeToken($("tokenOut").value);
         const amount = $("amountIn").value;
+        await ensureAllowance(tokenIn, amount);
         const overrides = isNative(tokenIn) ? { value: amount } : {};
         const tx = await pool.swap(tokenIn, tokenOut, amount, overrides);
         showStatus($("swapResult"), "Swapping... " + tx.hash);
