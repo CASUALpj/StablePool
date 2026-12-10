@@ -1,0 +1,489 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>CSstablePool | Fixed-Rate Stable Pool</title>
+  <script src="https://cdn.jsdelivr.net/npm/ethers@6.13.0/dist/ethers.umd.min.js"></script>
+  <style>
+    :root {
+      --bg: #0a0a0f;
+      --card: #12121a;
+      --border: #2a2a35;
+      --accent: #6366f1;
+      --accent-hover: #818cf8;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --success: #22c55e;
+      --danger: #ef4444;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      min-height: 100vh;
+    }
+    .container { max-width: 960px; margin: 0 auto; padding: 2rem 1rem; }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 2rem;
+      flex-wrap: wrap;
+      gap: 1rem;
+    }
+    h1 { font-size: 1.5rem; font-weight: 700; }
+    h1 span { color: var(--accent); }
+    button, .btn {
+      background: var(--accent);
+      color: white;
+      border: none;
+      padding: 0.6rem 1.2rem;
+      border-radius: 8px;
+      cursor: pointer;
+      font-weight: 500;
+      transition: background 0.2s;
+    }
+    button:hover, .btn:hover { background: var(--accent-hover); }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 1.5rem;
+      margin-bottom: 1.5rem;
+    }
+    .card h2 { font-size: 1.1rem; margin-bottom: 1rem; color: var(--accent); }
+    .grid { display: grid; gap: 1rem; }
+    @media (min-width: 640px) {
+      .grid-2 { grid-template-columns: 1fr 1fr; }
+      .grid-3 { grid-template-columns: 1fr 1fr 1fr; }
+    }
+    label { display: block; font-size: 0.85rem; color: var(--muted); margin-bottom: 0.3rem; }
+    input, select {
+      width: 100%;
+      padding: 0.6rem 0.8rem;
+      background: #1a1a24;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      color: var(--text);
+      font-size: 0.95rem;
+    }
+    input:focus, select:focus { outline: none; border-color: var(--accent); }
+    .row { display: flex; gap: 0.75rem; align-items: end; }
+    .row > * { flex: 1; }
+    .status {
+      padding: 0.5rem 0.75rem;
+      border-radius: 6px;
+      font-size: 0.85rem;
+      margin-top: 0.5rem;
+      display: none;
+    }
+    .status.success { background: rgba(34,197,94,0.15); color: var(--success); display: block; }
+    .status.error { background: rgba(239,68,68,0.15); color: var(--danger); display: block; }
+    .info-box {
+      background: #1a1a24;
+      padding: 0.75rem;
+      border-radius: 8px;
+      font-size: 0.9rem;
+      word-break: break-all;
+    }
+    .muted { color: var(--muted); font-size: 0.85rem; }
+    .tabs { display: flex; gap: 0.5rem; margin-bottom: 1rem; flex-wrap: wrap; }
+    .tab {
+      padding: 0.4rem 0.8rem;
+      border-radius: 6px;
+      background: transparent;
+      border: 1px solid var(--border);
+      color: var(--muted);
+      cursor: pointer;
+    }
+    .tab.active { background: var(--accent); color: white; border-color: var(--accent); }
+    .hidden { display: none; }
+    .note { font-size: 0.8rem; color: var(--muted); margin-top: 0.3rem; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>CS<span>stable</span>Pool</h1>
+        <p class="muted">Fixed-rate stable pool · Native + ERC-20 · Aevum ready</p>
+      </div>
+      <div>
+        <button id="connectBtn">Connect Wallet</button>
+        <div id="walletInfo" class="muted" style="margin-top:0.5rem; font-size:0.8rem;"></div>
+      </div>
+    </header>
+
+    <div class="card">
+      <h2>Pool</h2>
+      <div class="grid grid-2">
+        <div>
+          <label>Main Token for new pool</label>
+          <input id="mainTokenInput" placeholder="0x... or 0 for native" value="0x456569838f1d43009A91ebA4263147Afd7233483">
+          <div class="note">tUSD8 default. Use <b>0</b> for native.</div>
+        </div>
+        <div>
+          <label>Pool Address (optional)</label>
+          <input id="poolAddress" placeholder="Leave empty to create new">
+        </div>
+      </div>
+      <div class="row" style="margin-top:1rem;">
+        <button id="createPoolBtn">Create New Pool</button>
+        <button id="loadPoolBtn">Load Pool</button>
+      </div>
+      <div id="networkStatus" class="status"></div>
+    </div>
+
+    <div id="poolSection" class="hidden">
+      <div class="card">
+        <h2>Pool Info</h2>
+        <div class="grid grid-3">
+          <div><div class="muted">Main Token</div><div id="mainToken" class="info-box">-</div></div>
+          <div><div class="muted">Admin</div><div id="admin" class="info-box">-</div></div>
+          <div><div class="muted">Paused</div><div id="paused" class="info-box">-</div></div>
+        </div>
+        <div style="margin-top:1rem;" class="grid grid-2">
+          <div><div class="muted">Fee (bps)</div><div id="feeBps" class="info-box">-</div></div>
+          <div><div class="muted">Rate Limits</div><div id="rateLimits" class="info-box">-</div></div>
+        </div>
+      </div>
+
+      <div class="tabs">
+        <button class="tab active" data-tab="admin">Admin</button>
+        <button class="tab" data-tab="liquidity">Liquidity</button>
+        <button class="tab" data-tab="swap">Swap</button>
+      </div>
+
+      <!-- Admin Tab -->
+      <div id="tab-admin" class="card">
+        <h2>Admin Actions</h2>
+        <div class="grid grid-2">
+          <div>
+            <label>Add Comparative Token</label>
+            <input id="addTokenAddr" placeholder="Token address (0x0...0 = native)">
+            <input id="addTokenRate" placeholder="Rate (main units per 1e18 comparative)" style="margin-top:0.5rem;">
+            <input id="addTokenMinRes" placeholder="Min reserve (optional, raw units)" style="margin-top:0.5rem;">
+            <button id="addTokenBtn" style="margin-top:0.75rem;">Add Token</button>
+          </div>
+          <div>
+            <label>Update Rate</label>
+            <input id="updateTokenAddr" placeholder="Token address">
+            <input id="updateRate" placeholder="New rate" style="margin-top:0.5rem;">
+            <button id="updateRateBtn" style="margin-top:0.75rem;">Update Rate</button>
+          </div>
+        </div>
+        <div class="grid grid-2" style="margin-top:1.5rem;">
+          <div>
+            <label>Set Rate Limits (0 = disabled)</label>
+            <input id="minInterval" placeholder="Min interval (seconds)">
+            <input id="maxChangeBps" placeholder="Max change (bps, e.g. 500 = 5%)" style="margin-top:0.5rem;">
+            <button id="setLimitsBtn" style="margin-top:0.75rem;">Set Limits</button>
+          </div>
+          <div>
+            <label>Other</label>
+            <div class="row">
+              <button id="pauseBtn">Pause</button>
+              <button id="unpauseBtn">Unpause</button>
+            </div>
+            <input id="newFee" placeholder="New fee bps (max 1000)" style="margin-top:0.75rem;">
+            <button id="setFeeBtn" style="margin-top:0.5rem;">Set Fee</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Liquidity Tab -->
+      <div id="tab-liquidity" class="card hidden">
+        <h2>Provide Liquidity</h2>
+        <p class="note" style="margin-bottom:1rem;">Enter <b>0</b> for native token. Amount is sent as msg.value. Amounts are raw units.</p>
+        <div class="grid grid-2">
+          <div>
+            <label>Deposit</label>
+            <input id="depositToken" placeholder="Token address (0x0...0 = native)">
+            <input id="depositAmount" placeholder="Amount (raw units)" style="margin-top:0.5rem;">
+            <button id="depositBtn" style="margin-top:0.75rem;">Deposit</button>
+          </div>
+          <div>
+            <label>Withdraw</label>
+            <input id="withdrawToken" placeholder="Token address (0x0...0 = native)">
+            <input id="withdrawAmount" placeholder="Amount (raw units)" style="margin-top:0.5rem;">
+            <button id="withdrawBtn" style="margin-top:0.75rem;">Withdraw</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Swap Tab -->
+      <div id="tab-swap" class="card hidden">
+        <h2>Swap at Fixed Rate</h2>
+        <p class="note" style="margin-bottom:1rem;">Must be main ↔ comparative. Enter <b>0</b> for native tokenIn (value is sent with tx).</p>
+        <div class="grid grid-2">
+          <div>
+            <label>Token In</label>
+            <input id="tokenIn" placeholder="Token address (0x0...0 = native)">
+          </div>
+          <div>
+            <label>Token Out</label>
+            <input id="tokenOut" placeholder="Token address (0x0...0 = native)">
+          </div>
+        </div>
+        <div style="margin-top:1rem;">
+          <label>Amount In (raw units, before fee)</label>
+          <input id="amountIn" placeholder="e.g. 1000000 for 1 tUSD8 (6 decimals)">
+        </div>
+        <button id="swapBtn" style="margin-top:1rem;">Swap</button>
+        <div id="swapResult" class="status" style="margin-top:0.75rem;"></div>
+      </div>
+    </div>
+
+    <div id="txStatus" class="status" style="margin-top:1rem;"></div>
+  </div>
+
+  <script>
+    const ZERO = "0x0000000000000000000000000000000000000000";
+    const AEVUM_CHAIN_ID = 44005;
+    const AEVUM_HEX = "0xabe5";
+    const FACTORY = "0x4cfF63adF7D26B3837FA1FCFFEF9a95BA4B4B80c";
+
+    const ABI = [
+      "function createPool(address mainToken) external returns (address pool)",
+      "function initialize(address _mainToken, address _admin) external",
+      "function mainToken() view returns (address)",
+      "function admin() view returns (address)",
+      "function paused() view returns (bool)",
+      "function feeBps() view returns (uint16)",
+      "function minUpdateInterval() view returns (uint256)",
+      "function maxRateChangeBps() view returns (uint16)",
+      "function tokens(address) view returns (bool exists, uint256 rate, uint256 minReserve, uint256 lastRateUpdate)",
+      "function deposits(address,address) view returns (uint256)",
+      "function addToken(address token, uint256 rate, uint256 minReserve) external",
+      "function updateRate(address token, uint256 newRate) external",
+      "function setRateLimits(uint256 _minUpdateInterval, uint16 _maxRateChangeBps) external",
+      "function setPaused(bool _paused) external",
+      "function setFee(uint16 _feeBps) external",
+      "function deposit(address token, uint256 amount) external payable",
+      "function withdraw(address token, uint256 amount) external",
+      "function swap(address tokenIn, address tokenOut, uint256 amountIn) external payable returns (uint256)",
+      "function getRate(address token) view returns (uint256)",
+      "event PoolCreated(address indexed pool, address indexed mainToken, address indexed creator)"
+    ];
+
+    let provider, signer, factory, pool, userAddress;
+
+    const $ = id => document.getElementById(id);
+
+    function normalizeToken(addr) {
+      const a = (addr || "").trim().toLowerCase();
+      if (a === "0" || a === "native" || a === ZERO.toLowerCase()) return ZERO;
+      return addr.trim();
+    }
+
+    function isNative(addr) {
+      return normalizeToken(addr) === ZERO;
+    }
+
+    function displayToken(addr) {
+      return isNative(addr) ? "Native (address(0))" : addr;
+    }
+
+    function showStatus(el, msg, type = "success") {
+      el.textContent = msg;
+      el.className = `status ${type}`;
+    }
+
+    async function ensureNetwork() {
+      const network = await provider.getNetwork();
+      if (Number(network.chainId) !== AEVUM_CHAIN_ID) {
+        try {
+          await window.ethereum.request({
+            method: "wallet_switchEthereumChain",
+            params: [{ chainId: AEVUM_HEX }],
+          });
+        } catch (e) {
+          if (e.code === 4902) {
+            await window.ethereum.request({
+              method: "wallet_addEthereumChain",
+              params: [{
+                chainId: AEVUM_HEX,
+                chainName: "QDay Aevum",
+                nativeCurrency: { name: "tQDAY", symbol: "tQDAY", decimals: 18 },
+                rpcUrls: ["https://rpc-test.qday.info"],
+                blockExplorerUrls: ["https://explorer-test.qday.info"]
+              }]
+            });
+          } else throw e;
+        }
+      }
+    }
+
+    $("connectBtn").onclick = async () => {
+      if (!window.ethereum) return alert("Install MetaMask or a compatible wallet");
+      try {
+        provider = new ethers.BrowserProvider(window.ethereum);
+        await provider.send("eth_requestAccounts", []);
+        await ensureNetwork();
+        signer = await provider.getSigner();
+        userAddress = await signer.getAddress();
+        $("walletInfo").textContent = userAddress.slice(0,6) + "..." + userAddress.slice(-4);
+        $("connectBtn").textContent = "Connected";
+        showStatus($("networkStatus"), "Connected to Aevum (44005)", "success");
+      } catch (e) {
+        showStatus($("networkStatus"), e.message || "Connection failed", "error");
+      }
+    };
+
+    $("createPoolBtn").onclick = async () => {
+      const factoryAddr = FACTORY;
+      const main = normalizeToken($("mainTokenInput").value);
+      if (!signer) return alert("Connect wallet first");
+      try {
+        factory = new ethers.Contract(factoryAddr, ABI, signer);
+        const tx = await factory.createPool(main);
+        showStatus($("txStatus"), "Creating pool... " + tx.hash);
+        const receipt = await tx.wait();
+        let poolAddr = null;
+        for (const log of receipt.logs) {
+          try {
+            const parsed = factory.interface.parseLog(log);
+            if (parsed && parsed.name === "PoolCreated") {
+              poolAddr = parsed.args[0];
+              break;
+            }
+          } catch {}
+        }
+        if (poolAddr) {
+          $("poolAddress").value = poolAddr;
+          showStatus($("txStatus"), "Pool created: " + poolAddr, "success");
+          await loadPool(poolAddr);
+        } else {
+          showStatus($("txStatus"), "Pool created but address not found in logs", "error");
+        }
+      } catch (e) {
+        showStatus($("txStatus"), e.message || e.reason || "Failed", "error");
+      }
+    };
+
+    $("loadPoolBtn").onclick = async () => {
+      const addr = $("poolAddress").value.trim();
+      if (!addr) return alert("Enter pool address");
+      await loadPool(addr);
+    };
+
+    async function loadPool(addr) {
+      if (!signer) return alert("Connect wallet first");
+      pool = new ethers.Contract(addr, ABI, signer);
+      $("poolSection").classList.remove("hidden");
+      await refreshPoolInfo();
+      showStatus($("txStatus"), "Pool loaded: " + addr, "success");
+    }
+
+    async function refreshPoolInfo() {
+      if (!pool) return;
+      try {
+        const [main, admin, paused, fee, minInt, maxBps] = await Promise.all([
+          pool.mainToken(),
+          pool.admin(),
+          pool.paused(),
+          pool.feeBps(),
+          pool.minUpdateInterval(),
+          pool.maxRateChangeBps()
+        ]);
+        $("mainToken").textContent = displayToken(main);
+        $("admin").textContent = admin;
+        $("paused").textContent = paused ? "YES" : "NO";
+        $("feeBps").textContent = fee.toString() + " bps";
+        $("rateLimits").textContent = `Interval: ${minInt}s | Max change: ${maxBps} bps`;
+      } catch (e) {
+        console.error(e);
+      }
+    }
+
+    document.querySelectorAll(".tab").forEach(tab => {
+      tab.onclick = () => {
+        document.querySelectorAll(".tab").forEach(t => t.classList.remove("active"));
+        tab.classList.add("active");
+        ["admin","liquidity","swap"].forEach(id => {
+          $("tab-" + id).classList.toggle("hidden", id !== tab.dataset.tab);
+        });
+      };
+    });
+
+    $("addTokenBtn").onclick = async () => {
+      try {
+        const addr = normalizeToken($("addTokenAddr").value);
+        const tx = await pool.addToken(addr, $("addTokenRate").value || 0, $("addTokenMinRes").value || 0);
+        await tx.wait();
+        showStatus($("txStatus"), "Token added", "success");
+        await refreshPoolInfo();
+      } catch (e) { showStatus($("txStatus"), e.message, "error"); }
+    };
+
+    $("updateRateBtn").onclick = async () => {
+      try {
+        const tx = await pool.updateRate($("updateTokenAddr").value.trim(), $("updateRate").value);
+        await tx.wait();
+        showStatus($("txStatus"), "Rate updated", "success");
+      } catch (e) { showStatus($("txStatus"), e.message, "error"); }
+    };
+
+    $("setLimitsBtn").onclick = async () => {
+      try {
+        const tx = await pool.setRateLimits($("minInterval").value || 0, $("maxChangeBps").value || 0);
+        await tx.wait();
+        showStatus($("txStatus"), "Limits set", "success");
+        await refreshPoolInfo();
+      } catch (e) { showStatus($("txStatus"), e.message, "error"); }
+    };
+
+    $("pauseBtn").onclick = async () => {
+      try { await (await pool.setPaused(true)).wait(); showStatus($("txStatus"), "Paused", "success"); await refreshPoolInfo(); }
+      catch (e) { showStatus($("txStatus"), e.message, "error"); }
+    };
+    $("unpauseBtn").onclick = async () => {
+      try { await (await pool.setPaused(false)).wait(); showStatus($("txStatus"), "Unpaused", "success"); await refreshPoolInfo(); }
+      catch (e) { showStatus($("txStatus"), e.message, "error"); }
+    };
+    $("setFeeBtn").onclick = async () => {
+      try { await (await pool.setFee($("newFee").value)).wait(); showStatus($("txStatus"), "Fee updated", "success"); await refreshPoolInfo(); }
+      catch (e) { showStatus($("txStatus"), e.message, "error"); }
+    };
+
+    $("depositBtn").onclick = async () => {
+      try {
+        const token = normalizeToken($("depositToken").value);
+        const amount = $("depositAmount").value;
+        const overrides = isNative(token) ? { value: amount } : {};
+        const tx = await pool.deposit(token, amount, overrides);
+        await tx.wait();
+        showStatus($("txStatus"), "Deposited", "success");
+      } catch (e) { showStatus($("txStatus"), e.message, "error"); }
+    };
+
+    $("withdrawBtn").onclick = async () => {
+      try {
+        const token = normalizeToken($("withdrawToken").value);
+        const tx = await pool.withdraw(token, $("withdrawAmount").value);
+        await tx.wait();
+        showStatus($("txStatus"), "Withdrawn", "success");
+      } catch (e) { showStatus($("txStatus"), e.message, "error"); }
+    };
+
+    $("swapBtn").onclick = async () => {
+      try {
+        const tokenIn = normalizeToken($("tokenIn").value);
+        const tokenOut = normalizeToken($("tokenOut").value);
+        const amount = $("amountIn").value;
+        const overrides = isNative(tokenIn) ? { value: amount } : {};
+        const tx = await pool.swap(tokenIn, tokenOut, amount, overrides);
+        showStatus($("swapResult"), "Swapping... " + tx.hash);
+        const receipt = await tx.wait();
+        showStatus($("swapResult"), "Swap successful! Tx: " + receipt.hash, "success");
+      } catch (e) {
+        showStatus($("swapResult"), e.message || e.reason || "Swap failed", "error");
+      }
+    };
+  </script>
+</body>
+</html>
