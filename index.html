@@ -165,14 +165,15 @@
           <div>
             <label>Add Comparative Token</label>
             <input id="addTokenAddr" placeholder="Token address (0x0...0 = native)">
-            <input id="addTokenRate" placeholder="Rate (main units per 1e18 comparative)" style="margin-top:0.5rem;">
-            <input id="addTokenMinRes" placeholder="Min reserve (optional, raw units)" style="margin-top:0.5rem;">
+            <input id="addTokenRate" type="text" inputmode="numeric" placeholder="Rate (raw integer units)" style="margin-top:0.5rem;">
+            <input id="addTokenMinRes" type="text" inputmode="decimal" placeholder="Min reserve (optional, e.g. 5)" style="margin-top:0.5rem;">
+            <div class="note">Minimum reserve is entered as a human-readable amount of this comparative token. Rate remains a raw integer: main raw units per 1e18 comparative raw units. Do not enter a human token amount for the rate.</div>
             <button id="addTokenBtn" style="margin-top:0.75rem;">Add Token</button>
           </div>
           <div>
             <label>Update Rate</label>
             <input id="updateTokenAddr" placeholder="Token address">
-            <input id="updateRate" placeholder="New rate" style="margin-top:0.5rem;">
+            <input id="updateRate" type="text" inputmode="numeric" placeholder="New rate (raw integer units)" style="margin-top:0.5rem;">
             <button id="updateRateBtn" style="margin-top:0.75rem;">Update Rate</button>
           </div>
         </div>
@@ -198,18 +199,20 @@
       <!-- Liquidity Tab -->
       <div id="tab-liquidity" class="card hidden">
         <h2>Provide Liquidity</h2>
-        <p class="note" style="margin-bottom:1rem;">Enter <b>0</b> for native token. Amount is sent as msg.value. Amounts are raw units.</p>
+        <p class="note" style="margin-bottom:1rem;">Select a token and enter a human-readable amount (e.g. 5 or 0.5).</p>
         <div class="grid grid-2">
           <div>
             <label>Deposit</label>
-            <input id="depositToken" placeholder="Token address (0x0...0 = native)">
-            <input id="depositAmount" placeholder="Amount (raw units)" style="margin-top:0.5rem;">
+            <select id="depositToken"></select>
+            <input id="depositAmount" type="text" inputmode="decimal" placeholder="Amount (e.g. 5 or 0.5)" style="margin-top:0.5rem;">
+            <div id="depositBalance" class="note">Wallet balance: —</div>
             <button id="depositBtn" style="margin-top:0.75rem;">Deposit</button>
           </div>
           <div>
             <label>Withdraw</label>
-            <input id="withdrawToken" placeholder="Token address (0x0...0 = native)">
-            <input id="withdrawAmount" placeholder="Amount (raw units)" style="margin-top:0.5rem;">
+            <select id="withdrawToken"></select>
+            <input id="withdrawAmount" type="text" inputmode="decimal" placeholder="Amount (e.g. 5 or 0.5)" style="margin-top:0.5rem;">
+            <div id="withdrawBalance" class="note">Wallet balance: —</div>
             <button id="withdrawBtn" style="margin-top:0.75rem;">Withdraw</button>
           </div>
         </div>
@@ -218,20 +221,20 @@
       <!-- Swap Tab -->
       <div id="tab-swap" class="card hidden">
         <h2>Swap at Fixed Rate</h2>
-        <p class="note" style="margin-bottom:1rem;">Must be main ↔ comparative. Enter <b>0</b> for native tokenIn (value is sent with tx).</p>
+        <p class="note" style="margin-bottom:1rem;">Must be main ↔ comparative. Select tokens and enter a human-readable amount.</p>
         <div class="grid grid-2">
           <div>
-            <label>Token In</label>
-            <input id="tokenIn" placeholder="Token address (0x0...0 = native)">
+            <label>You Pay</label>
+            <select id="tokenIn"></select>
           </div>
           <div>
-            <label>Token Out</label>
-            <input id="tokenOut" placeholder="Token address (0x0...0 = native)">
+            <label>You Receive</label>
+            <select id="tokenOut"></select>
           </div>
         </div>
         <div style="margin-top:1rem;">
-          <label>Amount In (raw units, before fee)</label>
-          <input id="amountIn" placeholder="e.g. 1000000 for 1 tUSD8 (6 decimals)">
+          <label>Amount In</label>
+          <input id="amountIn" type="text" inputmode="decimal" placeholder="Amount (e.g. 1 or 0.5)">
         </div>
         <button id="swapBtn" style="margin-top:1rem;">Swap</button>
         <div id="swapResult" class="status" style="margin-top:0.75rem;"></div>
@@ -272,7 +275,8 @@
 
     const ERC20_ABI = [
       "function approve(address spender, uint256 amount) external returns (bool)",
-      "function allowance(address owner, address spender) view returns (uint256)"
+      "function allowance(address owner, address spender) view returns (uint256)",
+      "function balanceOf(address owner) view returns (uint256)"
     ];
 
     async function ensureAllowance(token, amount) {
@@ -289,6 +293,73 @@
 
     const $ = id => document.getElementById(id);
 
+    const KNOWN_TOKENS = [
+      { address: ZERO, symbol: "QDAY", name: "Native tQDAY", decimals: 18 },
+      { address: "0x456569838f1d43009A91ebA4263147Afd7233483", symbol: "tUSD8", name: "Test USD8", decimals: 6 }
+    ];
+
+    let poolTokens = [...KNOWN_TOKENS]; // discovered + known
+
+    function tokenLabel(t) {
+      return `${t.symbol} — ${t.name}`;
+    }
+
+    function populateSelect(selectId, tokens) {
+      const sel = $(selectId);
+      const current = sel.value;
+      sel.innerHTML = "";
+      tokens.forEach(t => {
+        const opt = document.createElement("option");
+        opt.value = t.address;
+        opt.textContent = tokenLabel(t);
+        sel.appendChild(opt);
+      });
+      if (current && tokens.some(t => t.address.toLowerCase() === current.toLowerCase())) {
+        sel.value = current;
+      }
+    }
+
+    function refreshAllSelectors() {
+      populateSelect("depositToken", poolTokens);
+      populateSelect("withdrawToken", poolTokens);
+      populateSelect("tokenIn", poolTokens);
+      populateSelect("tokenOut", poolTokens);
+    }
+
+    async function discoverPoolTokens() {
+      if (!pool) return;
+      const main = await pool.mainToken();
+      const discovered = [];
+
+      // Always include main token
+      const mainKnown = KNOWN_TOKENS.find(t => t.address.toLowerCase() === main.toLowerCase());
+      if (mainKnown) {
+        discovered.push(mainKnown);
+      } else {
+        discovered.push({ address: main, symbol: isNative(main) ? "QDAY" : "MAIN", name: "Main Token", decimals: isNative(main) ? 18 : 18 });
+      }
+
+      // Check known tokens against the pool
+      for (const t of KNOWN_TOKENS) {
+        if (t.address.toLowerCase() === main.toLowerCase()) continue;
+        try {
+          const info = await pool.tokens(t.address);
+          if (info.exists) discovered.push(t);
+        } catch {}
+      }
+
+      // Deduplicate
+      const seen = new Set();
+      poolTokens = discovered.filter(t => {
+        const key = t.address.toLowerCase();
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
+
+      refreshAllSelectors();
+    }
+
     function normalizeToken(addr) {
       const a = (addr || "").trim().toLowerCase();
       if (a === "0" || a === "native" || a === ZERO.toLowerCase()) return ZERO;
@@ -297,6 +368,56 @@
 
     function isNative(addr) {
       return normalizeToken(addr) === ZERO;
+    }
+
+    async function getDecimals(token) {
+      if (isNative(token)) return 18;
+      try {
+        const erc20 = new ethers.Contract(
+          token,
+          ["function decimals() view returns (uint8)"],
+          signer
+        );
+        return Number(await erc20.decimals());
+      } catch (error) {
+        // Fallback requested for non-standard tokens; verify before large transactions.
+        console.warn(`Could not read decimals for ${token}; assuming 18 decimals.`, error);
+        return 18;
+      }
+    }
+
+    function toRaw(amount, decimals) {
+      const value = String(amount ?? "").trim();
+      if (!value) throw new Error("Enter an amount.");
+      if (value.startsWith("-")) throw new Error("Amount cannot be negative.");
+      return ethers.parseUnits(value, decimals);
+    }
+
+    function fromRaw(amount, decimals) {
+      return ethers.formatUnits(amount, decimals);
+    }
+
+    async function refreshWalletBalance(tokenInputId, outputId) {
+      const output = $(outputId);
+      if (!signer || !userAddress) {
+        output.textContent = "Wallet balance: connect wallet first.";
+        return;
+      }
+      const rawToken = $(tokenInputId).value.trim();
+      if (!rawToken) {
+        output.textContent = "Wallet balance: enter a token address (or 0 for native).";
+        return;
+      }
+      try {
+        const token = normalizeToken(rawToken);
+        const decimals = await getDecimals(token);
+        const balance = isNative(token)
+          ? await provider.getBalance(userAddress)
+          : await new ethers.Contract(token, ERC20_ABI, provider).balanceOf(userAddress);
+        output.textContent = `Wallet balance: ${fromRaw(balance, decimals)}`;
+      } catch (error) {
+        output.textContent = `Could not read balance: ${error.shortMessage || error.message}`;
+      }
     }
 
     function displayToken(addr) {
@@ -344,6 +465,8 @@
         $("walletInfo").textContent = userAddress.slice(0,6) + "..." + userAddress.slice(-4);
         $("connectBtn").textContent = "Connected";
         showStatus($("networkStatus"), "Connected to Aevum (44005)", "success");
+        refreshWalletBalance("depositToken", "depositBalance");
+        refreshWalletBalance("withdrawToken", "withdrawBalance");
       } catch (e) {
         showStatus($("networkStatus"), e.message || "Connection failed", "error");
       }
@@ -391,6 +514,9 @@
       pool = new ethers.Contract(addr, ABI, signer);
       $("poolSection").classList.remove("hidden");
       await refreshPoolInfo();
+      await discoverPoolTokens();
+      refreshWalletBalance("depositToken", "depositBalance");
+      refreshWalletBalance("withdrawToken", "withdrawBalance");
       showStatus($("txStatus"), "Pool loaded: " + addr, "success");
     }
 
@@ -428,7 +554,11 @@
     $("addTokenBtn").onclick = async () => {
       try {
         const addr = normalizeToken($("addTokenAddr").value);
-        const tx = await pool.addToken(addr, $("addTokenRate").value || 0, $("addTokenMinRes").value || 0);
+        const rate = $("addTokenRate").value.trim();
+        const minReserveInput = $("addTokenMinRes").value.trim();
+        const decimals = await getDecimals(addr);
+        const minReserve = minReserveInput ? toRaw(minReserveInput, decimals) : 0n;
+        const tx = await pool.addToken(addr, rate || 0, minReserve);
         await tx.wait();
         showStatus($("txStatus"), "Token added", "success");
         await refreshPoolInfo();
@@ -468,29 +598,38 @@
     $("depositBtn").onclick = async () => {
       try {
         const token = normalizeToken($("depositToken").value);
-        const amount = $("depositAmount").value;
+        const decimals = await getDecimals(token);
+        const amount = toRaw($("depositAmount").value, decimals);
         await ensureAllowance(token, amount);
         const overrides = isNative(token) ? { value: amount } : {};
         const tx = await pool.deposit(token, amount, overrides);
         await tx.wait();
         showStatus($("txStatus"), "Deposited", "success");
+        await refreshWalletBalance("depositToken", "depositBalance");
       } catch (e) { showStatus($("txStatus"), e.message, "error"); }
     };
 
     $("withdrawBtn").onclick = async () => {
       try {
         const token = normalizeToken($("withdrawToken").value);
-        const tx = await pool.withdraw(token, $("withdrawAmount").value);
+        const decimals = await getDecimals(token);
+        const amount = toRaw($("withdrawAmount").value, decimals);
+        const tx = await pool.withdraw(token, amount);
         await tx.wait();
         showStatus($("txStatus"), "Withdrawn", "success");
+        await refreshWalletBalance("withdrawToken", "withdrawBalance");
       } catch (e) { showStatus($("txStatus"), e.message, "error"); }
     };
+
+    $("depositToken").addEventListener("change", () => refreshWalletBalance("depositToken", "depositBalance"));
+    $("withdrawToken").addEventListener("change", () => refreshWalletBalance("withdrawToken", "withdrawBalance"));
 
     $("swapBtn").onclick = async () => {
       try {
         const tokenIn = normalizeToken($("tokenIn").value);
         const tokenOut = normalizeToken($("tokenOut").value);
-        const amount = $("amountIn").value;
+        const decimals = await getDecimals(tokenIn);
+        const amount = toRaw($("amountIn").value, decimals);
         await ensureAllowance(tokenIn, amount);
         const overrides = isNative(tokenIn) ? { value: amount } : {};
         const tx = await pool.swap(tokenIn, tokenOut, amount, overrides);
@@ -501,6 +640,9 @@
         showStatus($("swapResult"), e.message || e.reason || "Swap failed", "error");
       }
     };
+
+    // Initialize token selectors on page load
+    refreshAllSelectors();
   </script>
 </body>
 </html>
