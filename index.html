@@ -165,15 +165,17 @@
           <div>
             <label>Add Comparative Token</label>
             <input id="addTokenAddr" placeholder="Token address (0x0...0 = native)">
-            <input id="addTokenRate" type="text" inputmode="numeric" placeholder="Rate (raw integer units)" style="margin-top:0.5rem;">
+            <input id="addTokenRate" type="text" inputmode="numeric" placeholder="Rate (raw integer)" style="margin-top:0.5rem;">
+            <div id="addTokenPreview" class="note" style="margin-top:0.4rem; font-weight:500;">Enter a rate to see the price preview</div>
             <input id="addTokenMinRes" type="text" inputmode="decimal" placeholder="Min reserve (optional, e.g. 5)" style="margin-top:0.5rem;">
-            <div class="note">Minimum reserve is entered as a human-readable amount of this comparative token. Rate remains a raw integer: main raw units per 1e18 comparative raw units. Do not enter a human token amount for the rate.</div>
+            <div class="note">Rate is raw: main raw units per 1e18 comparative raw units. Preview above shows the human price.</div>
             <button id="addTokenBtn" style="margin-top:0.75rem;">Add Token</button>
           </div>
           <div>
             <label>Update Rate</label>
             <input id="updateTokenAddr" placeholder="Token address">
-            <input id="updateRate" type="text" inputmode="numeric" placeholder="New rate (raw integer units)" style="margin-top:0.5rem;">
+            <input id="updateRate" type="text" inputmode="numeric" placeholder="New rate (raw integer)" style="margin-top:0.5rem;">
+            <div id="updateRatePreview" class="note" style="margin-top:0.4rem; font-weight:500;">Enter a rate to see the price preview</div>
             <button id="updateRateBtn" style="margin-top:0.75rem;">Update Rate</button>
           </div>
         </div>
@@ -551,7 +553,55 @@
       };
     });
 
-    $("addTokenBtn").onclick = async () => {
+    async function previewRate(rateStr, tokenAddr, previewElId) {
+      const el = $(previewElId);
+      if (!rateStr || !rateStr.trim()) {
+        el.textContent = "Enter a rate to see the price preview";
+        return;
+      }
+      try {
+        const rate = BigInt(rateStr.trim());
+        if (rate === 0n) {
+          el.textContent = "Rate cannot be zero";
+          return;
+        }
+        // Get main token decimals
+        let mainDecimals = 18;
+        let mainSymbol = "MAIN";
+        if (pool) {
+          const main = await pool.mainToken();
+          mainDecimals = isNative(main) ? 18 : await getDecimals(main);
+          mainSymbol = isNative(main) ? "QDAY" : "MAIN";
+        }
+        const token = normalizeToken(tokenAddr);
+        const compDecimals = isNative(token) ? 18 : await getDecimals(token);
+        const compSymbol = isNative(token) ? "QDAY" : (KNOWN_TOKENS.find(t => t.address.toLowerCase() === token.toLowerCase())?.symbol || "TOKEN");
+
+        // 1 whole comparative token (10^compDecimals raw) costs how many main?
+        // rate = main_raw per 1e18 comp_raw
+        // main_raw for 10^compDecimals = rate * 10^compDecimals / 1e18
+        const oneComp = 10n ** BigInt(compDecimals);
+        const mainRaw = (rate * oneComp) / (10n ** 18n);
+        const mainHuman = ethers.formatUnits(mainRaw, mainDecimals);
+
+        el.textContent = `1 ${compSymbol} = ${mainHuman} ${mainSymbol}`;
+      } catch (e) {
+        el.textContent = "Invalid rate";
+      }
+    }
+
+    $("addTokenRate").addEventListener("input", () => {
+      previewRate($("addTokenRate").value, $("addTokenAddr").value, "addTokenPreview");
+    });
+    $("addTokenAddr").addEventListener("input", () => {
+      previewRate($("addTokenRate").value, $("addTokenAddr").value, "addTokenPreview");
+    });
+    $("updateRate").addEventListener("input", () => {
+      previewRate($("updateRate").value, $("updateTokenAddr").value, "updateRatePreview");
+    });
+    $("updateTokenAddr").addEventListener("input", () => {
+      previewRate($("updateRate").value, $("updateTokenAddr").value, "updateRatePreview");
+    });
       try {
         const addr = normalizeToken($("addTokenAddr").value);
         const rate = $("addTokenRate").value.trim();
