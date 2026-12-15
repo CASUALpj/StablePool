@@ -602,6 +602,8 @@
     $("updateTokenAddr").addEventListener("input", () => {
       previewRate($("updateRate").value, $("updateTokenAddr").value, "updateRatePreview");
     });
+
+    $("addTokenBtn").onclick = async () => {
       try {
         const addr = normalizeToken($("addTokenAddr").value);
         const rate = $("addTokenRate").value.trim();
